@@ -1,0 +1,295 @@
+openapi: 3.0.3
+info:
+  title: Учебные проекты
+  version: 0.1.0
+paths:
+  /api/v1/auth/check-contact:
+    post:
+      operationId: checkContact
+      summary: Проверить регистрационные данные и доступность контакта
+      description: Успешная проверка не резервирует контакт и не создаёт аккаунт.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+            example:
+              first_name: Анна
+              last_name: Иванова
+              contact: '89991234567'
+      responses:
+        '200':
+          description: Контакт свободен
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, contact]
+                properties:
+                  available:
+                    type: boolean
+                    enum: [true]
+                  contact:
+                    $ref: '#/components/schemas/Contact'
+              example:
+                available: true
+                contact: {type: phone, value: '+79991234567'}
+        '409':
+          $ref: '#/components/responses/ContactTaken'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      summary: Создать аккаунт и выдать сессию
+      description: Клиент сверяет подтверждение пароля до отправки. Сервер повторно проверяет данные и уникальность контакта.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+            example:
+              first_name: Анна
+              last_name: Иванова
+              contact: Anna@mail.ru
+              password: 'Example123'
+      responses:
+        '201':
+          $ref: '#/components/responses/Session'
+        '409':
+          $ref: '#/components/responses/ContactTaken'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Войти по почте или телефону и паролю
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contact, password]
+              properties:
+                contact:
+                  type: string
+                password:
+                  type: string
+                  format: password
+            example:
+              contact: anna@mail.ru
+              password: 'Example123'
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '401':
+          description: Неверный контакт или пароль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {code: invalid_credentials}
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Получить профиль по токену сессии
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Текущий пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Завершить текущую сессию
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Сессия завершена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Profile:
+      type: object
+      required: [first_name, last_name, contact]
+      additionalProperties: false
+      properties:
+        first_name: &name
+          type: string
+          description: От 1 до 100 символов после удаления крайних пробелов.
+        last_name: *name
+        contact: &contactInput
+          type: string
+          maxLength: 255
+          description: Почта или российский мобильный номер с префиксом 8, 7 или +7.
+    Registration:
+      type: object
+      required: [first_name, last_name, contact, password]
+      additionalProperties: false
+      properties:
+        first_name: *name
+        last_name: *name
+        contact: *contactInput
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: Минимум одна буква и одна цифра.
+    Contact:
+      type: object
+      required: [type, value]
+      properties:
+        type:
+          type: string
+          enum: [email, phone]
+        value:
+          type: string
+          description: Почта в нижнем регистре или номер в формате +79XXXXXXXXX.
+    User:
+      type: object
+      required: [id, first_name, last_name, contact]
+      properties:
+        id: {type: string}
+        first_name: {type: string}
+        last_name: {type: string}
+        contact:
+          $ref: '#/components/schemas/Contact'
+      example:
+        id: '36a714ab-173f-49fb-a1c3-e85912fa690e'
+        first_name: Анна
+        last_name: Иванова
+        contact: {type: email, value: anna@mail.ru}
+    AuthResult:
+      type: object
+      required: [user, token, expires_at]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+          description: Передаётся в заголовке Authorization со схемой Bearer.
+        expires_at: {type: string, format: date-time}
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string}
+        fields:
+          type: object
+          additionalProperties: {type: string}
+  responses:
+    Unauthorized:
+      description: Токен отсутствует, недействителен или просрочен
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, example: Bearer}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: unauthorized}
+    Session:
+      description: Профиль и токен сессии
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthResult'
+          example:
+            user:
+              id: '36a714ab-173f-49fb-a1c3-e85912fa690e'
+              first_name: Анна
+              last_name: Иванова
+              contact: {type: email, value: anna@mail.ru}
+            token: cBMtwLyuJl8GgMrkpD0iYwNwJvRVU3xdk1hM_5WXBlk
+            expires_at: '2027-02-01T10:00:00Z'
+    ContactTaken:
+      description: Контакт уже зарегистрирован
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: contact_taken
+            fields: {contact: Аккаунт с этой почтой уже существует}
+    InvalidFields:
+      description: Ошибки полей формы
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: validation_error
+            fields: {first_name: Введите корректное имя, contact: Введите корректную почту}
+    InvalidJSON:
+      description: Ожидается один JSON-объект с известными полями
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: invalid_json}
+    BodyTooLarge:
+      description: Тело запроса превышает 16 КиБ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: body_too_large}
+    UnsupportedMedia:
+      description: Требуется Content-Type application/json
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: unsupported_media_type}
+    InternalError:
+      description: Внутренняя ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: internal_error}

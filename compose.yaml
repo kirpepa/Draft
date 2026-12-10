@@ -1,0 +1,28 @@
+name: course-project
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: course
+      POSTGRES_USER: course
+      POSTGRES_PASSWORD: local-dev
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U course -d course"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://course:local-dev@db:5432/course?sslmode=disable
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:
