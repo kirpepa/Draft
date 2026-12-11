@@ -1,0 +1,2651 @@
+openapi: 3.1.0
+info:
+  title: Учебные проекты. Целевой контракт
+  version: 1.0.0-draft
+  description: 'Приложение к техническим заданиям. Действующие операции перечислены в x-implemented-operationIds
+    и совпадают с рабочим контрактом 0.2.0. Остальные операции помечены x-implementation: planned. Формы JSON
+    и коды перечислений для новых операций задают проектный формат обмена iOS с Go. Для первой совместной сборки
+    их проверяют контрактными тестами. Примеры используют вымышленные значения.
+
+
+    После входа или регистрации клиент сохраняет пару access_token и refresh_token в Keychain.
+
+    Защищённые ручки принимают access_token в заголовке Authorization со схемой Bearer.
+
+    При ответе 401 от защищённой ручки клиент один раз вызывает refresh и сохраняет новую пару
+
+    перед повтором исходного запроса. Для одновременных запросов достаточно одного обновления.
+
+    Если refresh возвращает 401, клиент очищает токены и открывает экран входа.
+
+    '
+  x-implemented-operationIds:
+  - checkContact
+  - register
+  - login
+  - refreshSession
+  - getCurrentUser
+  - logout
+paths:
+  /api/v1/auth/check-contact:
+    post:
+      operationId: checkContact
+      summary: Проверить регистрационные данные и доступность контакта
+      description: Успешная проверка не резервирует контакт и не создаёт аккаунт.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+            example:
+              first_name: Анна
+              last_name: Иванова
+              contact: '89991234567'
+      responses:
+        '200':
+          description: Контакт свободен
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - available
+                - contact
+                properties:
+                  available:
+                    type: boolean
+                    enum:
+                    - true
+                  contact:
+                    $ref: '#/components/schemas/Contact'
+              example:
+                available: true
+                contact:
+                  type: phone
+                  value: '+79991234567'
+        '409':
+          $ref: '#/components/responses/ContactTaken'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      summary: Создать аккаунт и выдать сессию
+      description: Клиент сверяет подтверждение пароля до отправки. Сервер повторно проверяет данные и уникальность
+        контакта.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+            example:
+              first_name: Анна
+              last_name: Иванова
+              contact: Anna@mail.ru
+              password: Example123
+      responses:
+        '201':
+          $ref: '#/components/responses/Session'
+        '409':
+          $ref: '#/components/responses/ContactTaken'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Войти по почте или телефону и паролю
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - contact
+              - password
+              properties:
+                contact:
+                  type: string
+                password:
+                  type: string
+                  format: password
+            example:
+              contact: anna@mail.ru
+              password: Example123
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '401':
+          description: Неверный контакт или пароль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: invalid_credentials
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Обновить пару токенов
+      description: Успешное обновление отзывает оба прежних токена. Общий срок сессии отсчитывается от регистрации
+        или входа и сохраняется при обновлении.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - refresh_token
+              properties:
+                refresh_token:
+                  type: string
+            example:
+              refresh_token: xqOq_BuTB7LmhN5Vzz1SuNKuPHxG648bUBJqcz9U71E
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '401':
+          description: Токен обновления недействителен, использован или просрочен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: invalid_refresh_token
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Получить профиль по токену доступа
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Текущий пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteMyAccount
+      summary: Удалить мой аккаунт
+      description: Владелец передаёт действующий access и текущий пароль в теле JSON. После удаления сервер отзывает
+        сессии на всех устройствах. Черновики и проекты без других принятых участников удаляются, совместные проекты
+        и работа остальных участников сохраняются.
+      x-implementation: planned
+      tags:
+      - Аккаунт
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccount'
+      responses:
+        '204':
+          description: Действие выполнено. Тело ответа отсутствует.
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PasswordMismatch'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Завершить текущую сессию и отозвать оба токена
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Сессия завершена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/project-drafts:
+    post:
+      operationId: createProjectDraft
+      summary: Открыть мастер создания проекта
+      description: Сервер создаёт черновик владельца. Он не отображается в списке опубликованных проектов.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyInput'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Draft'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/project-drafts/{d}:
+    delete:
+      operationId: deleteProjectDraft
+      summary: Отменить создание проекта
+      description: Владелец удаляет черновик и отзывает его общую ссылку. Для уже опубликованного проекта возвращается
+        409.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/d'
+      responses:
+        '204':
+          description: Действие выполнено. Тело ответа отсутствует.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/contacts/lookup:
+    post:
+      operationId: lookupContact
+      summary: Найти участника по точному контакту
+      description: Поиск при формировании команды. Сервер нормализует полный контакт по правилам регистрации.
+        Если контакта нет, клиент предлагает общую ссылку.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactLookup'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicUser'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/project-drafts/{d}/invite-link:
+    post:
+      operationId: issueDraftInviteLink
+      summary: Получить ссылку черновика
+      description: Только владелец. Для черновика действует одна общая ссылка. До публикации ссылка допускает
+        предварительный просмотр.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/d'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyInput'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteLink'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/project-drafts/{d}/rosters/{r}/parts/{n}:
+    put:
+      operationId: writeRosterPart
+      summary: Сохранить часть большого состава
+      description: Владелец записывает часть n, где 1 ≤ n ≤ total_parts. Номер за пределами диапазона даёт 422.
+        Для пары (d, r) значение total_parts одинаково во всех частях. Равный повтор даёт 204. Изменение total_parts
+        или содержимого сохранённой части даёт 409. Публикация требует полного набора частей.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/d'
+      - $ref: '#/components/parameters/r'
+      - $ref: '#/components/parameters/n'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RosterPart'
+      responses:
+        '204':
+          description: Действие выполнено. Тело ответа отсутствует.
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/project-drafts/{d}/publish:
+    post:
+      operationId: publishProject
+      summary: Опубликовать проект и состав
+      description: Только владелец. Проект, активное членство организатора, роли и ожидающие адресные приглашения
+        фиксируются одной транзакцией. Для большого состава можно передать roster_id. Если для данной версии собраны
+        не все части, сервер возвращает 409. После публикации прежние ключ и тело возвращают исходный ответ 201.
+        Новая самостоятельная попытка публикации уже опубликованного черновика даёт 409. Тот же ключ с иными данными
+        даёт 409 с code=idempotency_conflict.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/d'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishInput'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishResult'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateOrKeyConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: Получить мои проекты
+      description: Только опубликованные проекты, в которых пользователь принят. Приглашения доступны в отдельном
+        списке.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{p}:
+    get:
+      operationId: getProject
+      summary: Открыть карточку проекта
+      description: Только активный участник. Ответ включает первую страницу разделов. Для продолжения используется
+        список разделов того же проекта.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{p}/members:
+    get:
+      operationId: listProjectMembers
+      summary: Получить состав проекта
+      description: Для принятого участника. Состояние участия и роли позволяют выбрать действующего исполнителя.
+        Закрытые контактные данные не возвращаются.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/invitations:
+    get:
+      operationId: listMyInvitations
+      summary: Получить входящие приглашения
+      description: Только ожидающие приглашения текущему адресату в опубликованные проекты. Секрет подтверждения,
+        тексты задач и закрытый состав отсутствуют в выдаче.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+              example:
+                items:
+                - id: 00000000-0000-4000-8000-000000000010
+                  project_id: 00000000-0000-4000-8000-000000000001
+                  project_name: Учебная команда
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{p}/invitations/{i}/delivery-code:
+    post:
+      operationId: issueAddressedCode
+      summary: Выдать адресный код
+      description: Только организатор опубликованного проекта для ожидающего приглашения. Предназначен для передачи
+        адресату по известному личному каналу. Перевыпуск отзывает прежний секрет.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/i'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryCode'
+              example:
+                code: demo-addressed-code
+                expires_at: '2027-01-21T18:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateOrKeyConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      x-example-resource-path: /api/v1/projects/00000000-0000-4000-8000-000000000001/invitations/00000000-0000-4000-8000-000000000010/delivery-code
+  /api/v1/me/invitations/{i}/accept:
+    put:
+      operationId: acceptAddressedInvitation
+      summary: Принять адресное приглашение
+      description: Нужны правильный адресат и одноразовый секрет. Неверный код или чужой адресат дают 404, отозванный
+        или просроченный секрет даёт 410. Успешный повтор возвращает прежнее членство.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/i'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodeInput'
+            example:
+              code: demo-addressed-code
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+              example:
+                project_id: 00000000-0000-4000-8000-000000000001
+                user_id: 00000000-0000-4000-8000-000000000002
+                display_name: Анна Иванова
+                state: active
+                is_organizer: false
+                is_lead: true
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      x-example-resource-path: /api/v1/me/invitations/00000000-0000-4000-8000-000000000010/accept
+  /api/v1/invitations/resolve:
+    post:
+      operationId: previewPublicInvitation
+      summary: Посмотреть состояние общей ссылки
+      description: Доступно до входа. Приложение получает только состояние публикации. Чтение ссылки не изменяет
+        членство и не открывает комнату.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodeInput'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preview'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/invitations/join:
+    post:
+      operationId: joinWithPublicLink
+      summary: Вступить по общей ссылке
+      description: Требует сессию. До публикации проект недоступен. Повтор возвращает прежнее членство. Адресная
+        роль требует отдельного подтверждения.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodeInput'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinResult'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ProjectPending'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{p}/invite-link:
+    post:
+      operationId: rotateProjectInviteLink
+      summary: Перевыпустить ссылку опубликованного проекта
+      description: Только организатор. Прежняя общая ссылка теряет силу.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: revokeProjectInviteLink
+      summary: Отозвать общую ссылку
+      description: Только организатор. Ранее принятые участники сохраняют доступ. Повтор безопасен.
+      x-implementation: planned
+      tags:
+      - Приглашения
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      responses:
+        '204':
+          description: Действие выполнено. Тело ответа отсутствует.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{p}/sections:
+    get:
+      operationId: listSections
+      summary: Получить разделы
+      description: Только активный участник проекта. Для доступа к последующей странице передаётся курсор.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createSection
+      summary: Создать раздел
+      description: Участник создаёт именованный раздел внутри своего проекта.
+      x-implementation: planned
+      tags:
+      - Проекты
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionInput'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Section'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{p}/sections/{s}/tasks:
+    get:
+      operationId: listSectionTasks
+      summary: Получить задачи раздела
+      description: Только активный участник. Раздел должен принадлежать проекту. Фильтр status выбирает одну категорию.
+      x-implementation: planned
+      tags:
+      - Задачи
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/s'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/StatusFilter'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createTask
+      summary: Создать задачу
+      description: Оба входа в форму используют этот путь. Ответственный должен быть активным участником проекта.
+        Сервер назначает автора, начальную версию 1 и статус not_started. Задача и ссылки сохраняются вместе.
+      x-implementation: planned
+      tags:
+      - Задачи
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/p'
+      - $ref: '#/components/parameters/s'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTask'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/TaskBodyLimit'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/TaskFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/tasks:
+    get:
+      operationId: listMyTasks
+      summary: Получить мои назначения
+      description: Только назначения текущему пользователю в доступных ему проектах.
+      x-implementation: planned
+      tags:
+      - Задачи
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/tasks/{t}:
+    get:
+      operationId: getTask
+      summary: Открыть карточку задачи
+      description: Только принятый участник. Ответ содержит первую страницу комментариев, список ссылок и ETag.
+      x-implementation: planned
+      tags:
+      - Задачи
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/t'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+              example:
+                id: 00000000-0000-4000-8000-000000000003
+                project_id: 00000000-0000-4000-8000-000000000001
+                section_id: 00000000-0000-4000-8000-000000000004
+                assignee_id: 00000000-0000-4000-8000-000000000002
+                created_by: 00000000-0000-4000-8000-000000000005
+                title: Проверить форму проекта
+                deadline: '2027-01-25'
+                status: in_progress
+                version: 3
+                created_at: '2027-01-20T08:00:00Z'
+                updated_at: '2027-01-21T09:30:00Z'
+                description: Проверить выбор срока в календаре.
+                links: []
+                comments:
+                  items: []
+                  next_cursor: null
+          headers:
+            ETag:
+              description: Версия карточки в двойных кавычках.
+              schema:
+                type: string
+              example: '"3"'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateTask
+      summary: Сохранить правки карточки
+      description: Только активный участник. Все изменения применяются вместе. Для подтверждённого повтора проверяют
+        права, затем исходный ключ и результат. Для новой правки сначала сверяют версию. При 412 клиент перечитывает
+        карточку. При смене статуса существующее описание сохраняется полностью. При возобновлении завершённой
+        задачи с обезличенным исполнителем (assignee_id=null) сервер в той же транзакции назначает действующего
+        тимлида. Если выбранный тимлид ещё не принял приглашение, исполнителем становится активный организатор.
+      x-implementation: planned
+      tags:
+      - Задачи
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/t'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchTask'
+            example:
+              status: done
+              comments_to_add:
+              - client_id: 00000000-0000-4000-8000-000000000006
+                text: Выбор срока проверен на iPhone.
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+              example:
+                id: 00000000-0000-4000-8000-000000000003
+                project_id: 00000000-0000-4000-8000-000000000001
+                section_id: 00000000-0000-4000-8000-000000000004
+                assignee_id: 00000000-0000-4000-8000-000000000002
+                created_by: 00000000-0000-4000-8000-000000000005
+                title: Проверить форму проекта
+                deadline: '2027-01-25'
+                status: done
+                version: 4
+                created_at: '2027-01-20T08:00:00Z'
+                updated_at: '2027-01-21T10:00:00Z'
+                description: Проверить выбор срока в календаре.
+                links: []
+                comments:
+                  items:
+                  - id: 00000000-0000-4000-8000-000000000007
+                    author_id: 00000000-0000-4000-8000-000000000002
+                    author_name: Анна Иванова
+                    text: Выбор срока проверен на iPhone.
+                    created_at: '2027-01-21T10:00:00Z'
+                  next_cursor: null
+          headers:
+            ETag:
+              description: Версия карточки в двойных кавычках.
+              schema:
+                type: string
+              example: '"4"'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '412':
+          $ref: '#/components/responses/VersionConflict'
+        '413':
+          $ref: '#/components/responses/TaskBodyLimit'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/TaskFields'
+        '428':
+          $ref: '#/components/responses/MatchRequired'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      x-example-request-headers:
+        If-Match: '"3"'
+        Idempotency-Key: 00000000-0000-4000-8000-000000000008
+      x-example-resource-path: /api/v1/tasks/00000000-0000-4000-8000-000000000003
+  /api/v1/tasks/{t}/comments:
+    get:
+      operationId: listTaskComments
+      summary: Получить комментарии задачи
+      description: Упорядочены по created_at, затем по id. Ограничения видимости применяются ко всем страницам.
+      x-implementation: planned
+      tags:
+      - Задачи
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/t'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/reports:
+    post:
+      operationId: sendReport
+      summary: Подать жалобу
+      description: На видимый материал или участника своего проекта. Автор определяется сессией. Повтор с тем
+        же Idempotency-Key и телом возвращает исходный ответ 201 с тем же report_id. Тот же ключ с иным содержимым
+        даёт 409 с code=idempotency_conflict.
+      x-implementation: planned
+      tags:
+      - Модерация
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewReport'
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportReceipt'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/blocks:
+    get:
+      operationId: listMyBlocks
+      summary: Получить список блокировок
+      description: Доступны только блокировки текущего пользователя.
+      x-implementation: planned
+      tags:
+      - Модерация
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/blocks/{user}:
+    put:
+      operationId: blockUser
+      summary: Заблокировать пользователя
+      description: Для текущего аккаунта. Повтор успешен. Блокировка себя даёт 422. Ограничиваются нежелательные
+        контакты и приглашения, материалы автора скрываются для заявителя.
+      x-implementation: planned
+      tags:
+      - Модерация
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/user'
+      responses:
+        '204':
+          description: Действие выполнено. Тело ответа отсутствует.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: unblockUser
+      summary: Снять блокировку пользователя
+      description: Снимает собственную блокировку. Повтор успешен.
+      x-implementation: planned
+      tags:
+      - Модерация
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/user'
+      responses:
+        '204':
+          description: Действие выполнено. Тело ответа отсутствует.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/moderation/reports:
+    get:
+      operationId: listReports
+      summary: Открыть очередь жалоб
+      description: Доступна пользователю с полномочиями модератора. Для остальных возвращается 403.
+      x-implementation: planned
+      tags:
+      - Модерация
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportPage'
+        '400':
+          $ref: '#/components/responses/CursorError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/moderation/reports/{id}:
+    patch:
+      operationId: reviewReport
+      summary: Рассмотреть жалобу
+      description: Модератор передаёт действие и причину. Сервер сохраняет принятое решение, идентификатор модератора
+        и время. Обычный пользователь получает 403.
+      x-implementation: planned
+      tags:
+      - Модерация
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerateInput'
+      responses:
+        '200':
+          description: Запрос выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/InvalidFields'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Токен доступа из поля access_token.
+  schemas:
+    Profile:
+      type: object
+      required:
+      - first_name
+      - last_name
+      - contact
+      additionalProperties: false
+      properties:
+        first_name:
+          type: string
+          description: От 1 до 100 символов после удаления крайних пробелов.
+        last_name:
+          type: string
+          description: От 1 до 100 символов после удаления крайних пробелов.
+        contact:
+          type: string
+          maxLength: 255
+          description: Почта или российский мобильный номер с префиксом 8, 7 или +7.
+    Registration:
+      type: object
+      required:
+      - first_name
+      - last_name
+      - contact
+      - password
+      additionalProperties: false
+      properties:
+        first_name:
+          type: string
+          description: От 1 до 100 символов после удаления крайних пробелов.
+        last_name:
+          type: string
+          description: От 1 до 100 символов после удаления крайних пробелов.
+        contact:
+          type: string
+          maxLength: 255
+          description: Почта или российский мобильный номер с префиксом 8, 7 или +7.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: Минимум одна буква и одна цифра.
+    Contact:
+      type: object
+      required:
+      - type
+      - value
+      properties:
+        type:
+          type: string
+          enum:
+          - email
+          - phone
+        value:
+          type: string
+          description: Почта в нижнем регистре или номер в формате +79XXXXXXXXX.
+    User:
+      type: object
+      required:
+      - id
+      - first_name
+      - last_name
+      - contact
+      properties:
+        id:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        contact:
+          $ref: '#/components/schemas/Contact'
+      example:
+        id: 36a714ab-173f-49fb-a1c3-e85912fa690e
+        first_name: Анна
+        last_name: Иванова
+        contact:
+          type: email
+          value: anna@mail.ru
+    AuthResult:
+      type: object
+      required:
+      - user
+      - access_token
+      - refresh_token
+      - access_expires_at
+      - refresh_expires_at
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        access_token:
+          type: string
+          description: Действует до 15 минут. Передаётся в заголовке Authorization.
+        refresh_token:
+          type: string
+          description: Одноразовый токен для запроса refresh. Сессия действует 30 дней с регистрации или входа.
+        access_expires_at:
+          type: string
+          format: date-time
+        refresh_expires_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+    EmptyInput:
+      type: object
+      additionalProperties: false
+      properties: {}
+    Draft:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - draft
+      required:
+      - id
+      - state
+    ContactLookup:
+      type: object
+      additionalProperties: false
+      properties:
+        contact:
+          type: string
+          maxLength: 255
+          description: Почта или российский мобильный номер с префиксом 8, 7 или +7.
+      required:
+      - contact
+    PublicUser:
+      type: object
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+      required:
+      - user_id
+      - display_name
+    InviteLink:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          pattern: ^https://
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - url
+      - expires_at
+    DeliveryCode:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - code
+      - expires_at
+    CodeInput:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+      required:
+      - code
+    Preview:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          enum:
+          - pending
+          - ready
+      required:
+      - state
+    RosterPart:
+      type: object
+      additionalProperties: false
+      properties:
+        total_parts:
+          type: integer
+          minimum: 1
+        user_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+      required:
+      - total_parts
+      - user_ids
+    Project:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        deadline:
+          type: string
+          format: date
+        time_zone:
+          type: string
+          description: Часовой пояс организатора, например Europe/Moscow.
+        organizer_id:
+          type: string
+          format: uuid
+        lead_user_id:
+          type: string
+          format: uuid
+      required:
+      - id
+      - name
+      - subject
+      - deadline
+      - time_zone
+      - organizer_id
+      - lead_user_id
+    PublishInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        deadline:
+          type: string
+          format: date
+        time_zone:
+          type: string
+          description: Часовой пояс организатора, например Europe/Moscow.
+        lead_user_id:
+          type: string
+          format: uuid
+        invited_user_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        roster_id:
+          type: string
+          format: uuid
+      oneOf:
+      - required:
+        - invited_user_ids
+      - required:
+        - roster_id
+      description: Передают список или ранее загруженный состав. Дата проекта не предшествует сегодняшнему дню
+        в time_zone. Организатор входит автоматически. Тимлид один и принадлежит составу.
+      required:
+      - name
+      - subject
+      - deadline
+      - time_zone
+      - lead_user_id
+    Membership:
+      type: object
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        state:
+          type: string
+          enum:
+          - invited
+          - active
+        is_organizer:
+          type: boolean
+        is_lead:
+          type: boolean
+      required:
+      - project_id
+      - user_id
+      - display_name
+      - state
+      - is_organizer
+      - is_lead
+    JoinResult:
+      type: object
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        membership:
+          $ref: '#/components/schemas/Membership'
+      required:
+      - project_id
+      - membership
+    Section:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+      required:
+      - id
+      - project_id
+      - name
+    SectionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+      required:
+      - name
+    Invitation:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+      required:
+      - id
+      - project_id
+      - project_name
+    IssuedInvitation:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        target_user_id:
+          type: string
+          format: uuid
+      required:
+      - id
+      - target_user_id
+    PublishResult:
+      type: object
+      additionalProperties: false
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Membership'
+        invitations:
+          type: array
+          items:
+            $ref: '#/components/schemas/IssuedInvitation'
+      required:
+      - project
+      - members
+      - invitations
+    ProjectDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        deadline:
+          type: string
+          format: date
+        time_zone:
+          type: string
+          description: Часовой пояс организатора, например Europe/Moscow.
+        organizer_id:
+          type: string
+          format: uuid
+        lead_user_id:
+          type: string
+          format: uuid
+        sections:
+          $ref: '#/components/schemas/SectionPage'
+      required:
+      - id
+      - name
+      - subject
+      - deadline
+      - time_zone
+      - organizer_id
+      - lead_user_id
+      - sections
+    TaskStatus:
+      type: string
+      enum:
+      - not_started
+      - in_progress
+      - done
+      description: Не начата, в работе и выполнена соответственно.
+    LinkInput:
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: После удаления крайних пробелов должна оставаться хотя бы одна буква.
+        url:
+          type: string
+          format: uri
+          pattern: ^https?://
+          maxLength: 2048
+          description: Абсолютный адрес HTTP или HTTPS с доменным именем.
+      required:
+      - label
+      - url
+    AddLink:
+      type: object
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: После удаления крайних пробелов должна оставаться хотя бы одна буква.
+        url:
+          type: string
+          format: uri
+          pattern: ^https?://
+          maxLength: 2048
+          description: Абсолютный адрес HTTP или HTTPS с доменным именем.
+      required:
+      - client_id
+      - label
+      - url
+    Link:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: После удаления крайних пробелов должна оставаться хотя бы одна буква.
+        url:
+          type: string
+          format: uri
+          pattern: ^https?://
+          maxLength: 2048
+          description: Абсолютный адрес HTTP или HTTPS с доменным именем.
+        author_id:
+          type: string
+          format: uuid
+      description: Материалы удалённого автора исключаются из выдачи.
+      required:
+      - id
+      - label
+      - url
+      - author_id
+    AddComment:
+      type: object
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+          format: uuid
+        text:
+          type: string
+          minLength: 1
+          maxLength: 700
+          description: Непустой текст после удаления крайних пробелов.
+      required:
+      - client_id
+      - text
+    Comment:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+        text:
+          type: string
+          minLength: 1
+          maxLength: 700
+          description: Непустой текст после удаления крайних пробелов.
+        created_at:
+          type: string
+          format: date-time
+      description: Комментарии удалённого автора исключаются из выдачи.
+      required:
+      - id
+      - author_id
+      - author_name
+      - text
+      - created_at
+    CreateTask:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        deadline:
+          type: string
+          format: date
+        assignee_id:
+          type: string
+          format: uuid
+        description:
+          type: string
+          maxLength: 2000
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/LinkInput'
+          maxItems: 15
+      required:
+      - title
+      - deadline
+      - assignee_id
+    TaskSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        section_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        deadline:
+          type: string
+          format: date
+        assignee_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Для обезличенной записи после удаления аккаунта допускается null.
+        created_by:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Для обезличенной записи после удаления аккаунта допускается null.
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        version:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - project_id
+      - section_id
+      - title
+      - deadline
+      - assignee_id
+      - created_by
+      - status
+      - version
+      - created_at
+      - updated_at
+      if:
+        properties:
+          assignee_id:
+            type: 'null'
+        required:
+        - assignee_id
+      then:
+        properties:
+          status:
+            const: done
+      description: Обезличенный ответственный допускается только у завершённой задачи. Идентификатор удалённого
+        автора сохранённой совместной задачи может быть null.
+    TaskDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        section_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: После удаления крайних пробелов.
+        deadline:
+          type: string
+          format: date
+        assignee_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Для обезличенной записи после удаления аккаунта допускается null.
+        created_by:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Для обезличенной записи после удаления аккаунта допускается null.
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        version:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        description:
+          type: string
+          maxLength: 2000
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+          maxItems: 15
+        comments:
+          $ref: '#/components/schemas/CommentPage'
+      required:
+      - id
+      - project_id
+      - section_id
+      - title
+      - deadline
+      - assignee_id
+      - created_by
+      - status
+      - version
+      - created_at
+      - updated_at
+      - description
+      - links
+      - comments
+      if:
+        properties:
+          assignee_id:
+            type: 'null'
+        required:
+        - assignee_id
+      then:
+        properties:
+          status:
+            const: done
+      description: Обезличенный ответственный допускается только у завершённой задачи. Идентификатор удалённого
+        автора сохранённой совместной задачи может быть null.
+    PatchTask:
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          maxLength: 500
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        links_to_add:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddLink'
+          maxItems: 15
+        link_ids_to_remove:
+          type: array
+          items:
+            type: string
+            format: uuid
+        comments_to_add:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddComment'
+          maxItems: 100
+      description: Передают изменённые поля. Пустая строка очищает описание. Число ссылок после сохранения не
+        превышает 15. Повтор с исходным ключом не создаёт дубликатов.
+    DeleteAccount:
+      type: object
+      additionalProperties: false
+      properties:
+        password:
+          type: string
+          format: password
+      required:
+      - password
+    NewReport:
+      type: object
+      additionalProperties: false
+      properties:
+        object_type:
+          type: string
+          enum:
+          - project
+          - section
+          - task
+          - link
+          - comment
+          - user
+        object_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Причина должна содержать хотя бы один непробельный символ.
+        details:
+          type: string
+      required:
+      - object_type
+      - object_id
+      - reason
+    ReportReceipt:
+      type: object
+      additionalProperties: false
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - open
+          - resolved
+          - dismissed
+      required:
+      - report_id
+      - state
+    ModerateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum:
+          - hide_material
+          - restrict_user
+          - dismiss
+        reason:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Причина должна содержать хотя бы один непробельный символ.
+      required:
+      - decision
+      - reason
+    Report:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        object_type:
+          type: string
+          enum:
+          - project
+          - section
+          - task
+          - link
+          - comment
+          - user
+        object_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Причина должна содержать хотя бы один непробельный символ.
+        details:
+          type: string
+        state:
+          type: string
+          enum:
+          - open
+          - resolved
+          - dismissed
+        decision:
+          type: string
+          enum:
+          - hide_material
+          - restrict_user
+          - dismiss
+        decision_reason:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Причина должна содержать хотя бы один непробельный символ.
+        moderator_id:
+          type: string
+          format: uuid
+        decided_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - object_type
+      - object_id
+      - reason
+      - state
+    ProjectPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    MemberPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Membership'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    InvitationPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invitation'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    SectionPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Section'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    TaskPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskSummary'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    CommentPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    BlockPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicUser'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+    ReportPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Report'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: На последней странице значение равно null.
+      required:
+      - items
+      - next_cursor
+  responses:
+    Unauthorized:
+      description: Токен отсутствует, недействителен или просрочен
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: unauthorized
+    Session:
+      description: Профиль и новая пара токенов
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthResult'
+          example:
+            user:
+              id: 36a714ab-173f-49fb-a1c3-e85912fa690e
+              first_name: Анна
+              last_name: Иванова
+              contact:
+                type: email
+                value: anna@mail.ru
+            access_token: cBMtwLyuJl8GgMrkpD0iYwNwJvRVU3xdk1hM_5WXBlk
+            refresh_token: q8Zm839zdGmAJvb8Tk0K7Cnalflo8ppkL4mV14ydVfI
+            access_expires_at: '2027-01-02T10:15:00Z'
+            refresh_expires_at: '2027-02-01T10:00:00Z'
+    ContactTaken:
+      description: Контакт уже зарегистрирован
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: contact_taken
+            fields:
+              contact: Аккаунт с этой почтой уже существует
+    InvalidFields:
+      description: Ошибки полей формы
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: validation_error
+            fields:
+              first_name: Введите корректное имя
+              contact: Введите корректную почту
+    InvalidJSON:
+      description: Ожидается один JSON-объект с известными полями
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_json
+    BodyTooLarge:
+      description: Тело запроса превышает 16 КиБ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: body_too_large
+    UnsupportedMedia:
+      description: Требуется Content-Type application/json
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: unsupported_media_type
+    InternalError:
+      description: Внутренняя ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: internal_error
+    NotFound:
+      description: Объект не найден или недоступен.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: not_found
+    Forbidden:
+      description: Недостаточно прав.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: forbidden
+    Gone:
+      description: Приглашение отозвано или истекло.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invitation_gone
+    Conflict:
+      description: Конфликт состояния ресурса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: conflict
+    IdempotencyConflict:
+      description: С этим ключом уже зарегистрирована операция с другим содержимым.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: idempotency_conflict
+    VersionConflict:
+      description: Версия задачи изменилась. Актуальная карточка доступна по GET.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: version_conflict
+    MatchRequired:
+      description: Требуется заголовок If-Match.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: precondition_required
+    CursorError:
+      description: Курсор недействителен для текущего запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_cursor
+    ProjectPending:
+      description: Проект ещё не опубликован.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: project_pending
+    PasswordMismatch:
+      description: Неверный пароль текущего аккаунта.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: reauthentication_failed
+    TaskBodyLimit:
+      description: Тело запроса превышает проектный предел 512 КиБ.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: body_too_large
+    TaskFields:
+      description: Ошибка полей, состава, материалов или ограничения длины. Для отклонённого материала возможен
+        code=content_rejected.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: validation_error
+    StateOrKeyConflict:
+      description: Конфликт состояния ресурса либо повторное использование ключа с иным содержимым.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            state:
+              summary: Конфликт состояния
+              value:
+                code: conflict
+            key:
+              summary: Тот же ключ с другим содержимым
+              value:
+                code: idempotency_conflict
+  parameters:
+    Cursor:
+      in: query
+      name: cursor
+      description: Курсор из предыдущей страницы для тех же фильтров.
+      required: false
+      schema:
+        type: string
+    Limit:
+      in: query
+      name: limit
+      description: Число записей на странице.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    StatusFilter:
+      in: query
+      name: status
+      description: Статус задач раздела.
+      required: false
+      schema:
+        $ref: '#/components/schemas/TaskStatus'
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      description: UUID попытки. При повторе исходного запроса сервер возвращает тот же результат. Другие данные
+        того же пользователя для той же операции с этим ключом приводят к 409 с code=idempotency_conflict.
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IfMatch:
+      in: header
+      name: If-Match
+      description: Значение ETag из ответа карточки, включая двойные кавычки.
+      required: true
+      schema:
+        type: string
+        examples:
+        - '"3"'
+    d:
+      in: path
+      name: d
+      description: Черновик
+      required: true
+      schema:
+        type: string
+        format: uuid
+    r:
+      in: path
+      name: r
+      description: Версия состава
+      required: true
+      schema:
+        type: string
+        format: uuid
+    n:
+      in: path
+      name: n
+      description: Номер части от 1 до total_parts
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    p:
+      in: path
+      name: p
+      description: Проект
+      required: true
+      schema:
+        type: string
+        format: uuid
+    i:
+      in: path
+      name: i
+      description: Приглашение
+      required: true
+      schema:
+        type: string
+        format: uuid
+    s:
+      in: path
+      name: s
+      description: Раздел
+      required: true
+      schema:
+        type: string
+        format: uuid
+    t:
+      in: path
+      name: t
+      description: Задача
+      required: true
+      schema:
+        type: string
+        format: uuid
+    user:
+      in: path
+      name: user
+      description: Пользователь
+      required: true
+      schema:
+        type: string
+        format: uuid
+    id:
+      in: path
+      name: id
+      description: Жалоба
+      required: true
+      schema:
+        type: string
+        format: uuid
+  headers:
+    TaskETag:
+      description: Тег сохранённой редакции задачи. Для следующей правки передаётся в If-Match.
+      schema:
+        type: string
+        examples:
+        - '"3"'
